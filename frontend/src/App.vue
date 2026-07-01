@@ -239,6 +239,7 @@ async function handleSend(message) {
             args: '',
             text: '',
             images: [],
+            files: [],
             source: tool.source || 'main',
             tool_status: 'calling'
           })
@@ -267,6 +268,7 @@ async function handleSend(message) {
           if (toolMsg) {
             toolMsg.text = tool.text || ''
             toolMsg.images = tool.images || []
+            toolMsg.files = tool.files || []
             toolMsg.tool_status = 'done'
           }
         },
@@ -416,6 +418,7 @@ async function handleResume(resumeData) {
             args: '',
             text: '',
             images: [],
+            files: [],
             source: tool.source || 'main',
             tool_status: 'calling'
           })
@@ -435,6 +438,7 @@ async function handleResume(resumeData) {
             if (messages.value[i].role === 'tool' && messages.value[i].id === tool.id) {
               messages.value[i].text = tool.text || ''
               messages.value[i].images = tool.images || []
+              messages.value[i].files = tool.files || []
               messages.value[i].tool_status = 'done'
               break
             }

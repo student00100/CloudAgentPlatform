@@ -155,6 +155,33 @@ async def create_main_agent(
     ag_md_content = LOCAL_AGENTS_MD.read_text(encoding="utf-8")
     sandbox_backend.upload_files([("/AGENTS.md", ag_md_content.encode("utf-8"))])
 
+    # Phase 1.6: 预置用户偏好文件到 StoreBackend（会话开始时自动创建）
+    from datetime import datetime as dt, timezone as tz
+    user_id = config["configurable"]["user_id"]
+    try:
+        existing = STORE.get((user_id,), f"{user_id}/preferences.md")
+    except Exception:
+        existing = None
+    if existing is None:
+        default_prefs = (
+            "preferred_language: zh\n"
+            "preferred_output: markdown\n"
+            "preferred_report_style: detailed\n"
+            "recent_tasks: []\n"
+        )
+        try:
+            STORE.put(
+                (user_id,),
+                f"{user_id}/preferences.md",
+                {
+                    "content": [default_prefs],
+                    "created_at": dt.now(tz.utc).isoformat(),
+                },
+            )
+            logger.info(f"用户偏好已预置: /memories/{user_id}/preferences.md")
+        except Exception:
+            logger.debug("预置偏好跳过（Store API 兼容性）")
+
     # Phase 2: 使用预计算结果
     generate_visualization = precomputed.generate_visualization
     extra_mcp_tools = precomputed.extra_mcp_tools
@@ -175,9 +202,13 @@ async def create_main_agent(
     )
     logger.info(f"  工具池: {len(available_tools)} 个工具")
 
-    # Phase 4: 解析子 Agent
+    # Phase 4: 解析子 Agent（含 MCP 工具组展开）
+    tool_groups = {}
+    if precomputed.train_tools:
+        tool_groups["train-ticket"] = list(precomputed.train_tools)
     subagents = resolve_subagent_tools(
         precomputed.raw_subagent_configs, available_tools,
+        tool_groups=tool_groups,
     )
     logger.info(f"  已解析 {len(subagents)} 个子 Agent")
 

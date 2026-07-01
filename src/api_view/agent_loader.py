@@ -1,8 +1,8 @@
 """
 Agent 加载器
 
-使用 Graph Factory 模式管理 DeepAgent 实例，实现用户级沙箱隔离。
-启动时预计算 MCP 工具/YAML 配置，每次请求基于 per-user 沙箱创建 agent graph。
+使用 Graph Factory 模式管理 DeepAgent 实例，实现会话级沙箱隔离。
+启动时预计算 MCP 工具/YAML 配置，每次请求基于 per-session 沙箱创建 agent graph。
 """
 
 import sys
@@ -100,21 +100,22 @@ class AgentLoader:
                 self._mongodb_client = None
             raise
 
-    async def get_agent_for_user(self, user_id: str):
+    async def get_agent_for_session(self, thread_id: str, user_id: str):
         """
-        获取 per-user agent graph。
+        获取 per-session agent graph。
 
-        每次请求调用：获取/创建 per-user 沙箱 → 创建 agent graph。
-        同一用户的多个 thread 共享沙箱（缓存命中 < 0.1s）。
+        每次请求调用：获取/创建 per-session 沙箱 → 创建 agent graph。
+        每个 session (thread_id) 拥有独立沙箱，不同 session 之间完全隔离。
 
         Args:
-            user_id: 用户唯一标识。
+            thread_id: 会话唯一标识，作为沙箱隔离的 key。
+            user_id: 用户唯一标识，注入到 agent config 中。
 
         Returns:
-            CompiledStateGraph: 该用户的 agent graph。
+            CompiledStateGraph: 该 session 的 agent graph。
         """
-        sandbox_backend = await sandbox_manager.ensure_sandbox_for_task(user_id)
-        config = self.create_config(user_id=user_id)
+        sandbox_backend = await sandbox_manager.ensure_sandbox_for_task(thread_id)
+        config = self.create_config(thread_id=thread_id, user_id=user_id)
         config["configurable"]["user_id"] = user_id
         agent_graph = await create_main_agent(
             config,
@@ -125,9 +126,9 @@ class AgentLoader:
         self._agent = agent_graph
         return agent_graph
 
-    async def cleanup_user(self, user_id: str) -> None:
-        """销毁用户沙箱。"""
-        await sandbox_manager.cleanup_task(user_id)
+    async def cleanup_session(self, thread_id: str) -> None:
+        """销毁会话沙箱。"""
+        await sandbox_manager.cleanup_task(thread_id)
 
     async def shutdown(self) -> None:
         """应用关闭时清理所有沙箱和 MongoDB 连接。"""

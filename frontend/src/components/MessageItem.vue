@@ -95,6 +95,30 @@
         </div>
       </div>
 
+      <!-- 产出文件下载 -->
+      <div v-if="message.files && message.files.length > 0" class="tool-inline-files">
+        <div class="tool-section-header">
+          <span class="section-label">📥 产出文件</span>
+        </div>
+        <div
+          v-for="(file, fileIdx) in message.files"
+          :key="fileIdx"
+          class="file-download-item"
+        >
+          <a
+            :href="file.download_url"
+            :download="file.filename"
+            class="file-download-link"
+            :title="file.sandbox_path"
+          >
+            <span class="file-icon">{{ getFileIcon(file.mime_type) }}</span>
+            <span class="file-name">{{ file.filename }}</span>
+            <span class="file-path-hint">{{ file.sandbox_path }}</span>
+            <span class="file-download-btn">⬇️ 下载</span>
+          </a>
+        </div>
+      </div>
+
       <!-- 等待中动画 -->
       <div v-if="message.tool_status === 'calling' && !hasToolContent" class="tool-waiting">
         <span class="waiting-dot"></span>
@@ -205,6 +229,17 @@ function getToolIcon(name) {
   if (lowerName.includes('execute') || lowerName.includes('run')) return '▶️'
   if (lowerName.includes('task')) return '🤝'
   return '🔧'
+}
+
+function getFileIcon(mimeType) {
+  if (!mimeType) return '📄'
+  if (mimeType.includes('pdf')) return '📕'
+  if (mimeType.includes('json') || mimeType.includes('csv')) return '📊'
+  if (mimeType.includes('image')) return '🖼️'
+  if (mimeType.includes('zip')) return '📦'
+  if (mimeType.includes('markdown') || mimeType.includes('md')) return '📝'
+  if (mimeType.includes('html')) return '🌐'
+  return '📄'
 }
 
 function formatArgs(args) {
@@ -484,6 +519,69 @@ function cleanText(text) {
 .tool-result-image:hover {
   transform: scale(1.02);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+}
+
+/* ============ 产出文件下载 ============ */
+.tool-inline-files {
+  margin-top: 10px;
+}
+
+.file-download-item {
+  margin: 6px 0 0 20px;
+}
+
+.file-download-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 8px;
+  text-decoration: none;
+  color: #166534;
+  transition: all 0.2s ease;
+}
+
+.file-download-link:hover {
+  background: #dcfce7;
+  border-color: #86efac;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+}
+
+.file-icon {
+  font-size: 18px;
+  flex-shrink: 0;
+}
+
+.file-name {
+  font-weight: 600;
+  font-size: 14px;
+  font-family: 'Monaco', 'Menlo', 'JetBrains Mono', monospace;
+}
+
+.file-path-hint {
+  font-size: 11px;
+  color: #6b7280;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-download-btn {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 10px;
+  background: #166534;
+  color: #fff;
+  border-radius: 6px;
+  transition: background 0.2s ease;
+}
+
+.file-download-link:hover .file-download-btn {
+  background: #14532d;
 }
 
 /* 等待动画 */

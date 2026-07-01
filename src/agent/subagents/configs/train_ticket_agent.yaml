@@ -9,14 +9,20 @@ description: >
   当用户涉及"火车票"、"高铁"、"动车"、"车次"、"12306"、
   "余票"、"站点"等关键词时，应委派给此子 Agent。
 
-# MCP 工具（需 train-ticket MCP Server 在线）
-# 如果 MCP_TRAIN_TICKET_URL 未配置，这些工具不会被加载，
+# 工具列表：
+# - train-ticket: MCP 工具组（由 loader 自动展开为车次查询、站点查询、余票查询等）
+# - request_missing_info: HITL 中断（信息不全时暂停）
+# 如果 MCP_TRAIN_TICKET_URL 未配置，train-ticket 组为空，
 # 子 Agent 仍可工作（通过 request_missing_info + 引导用户）
 tools:
-  - search_trains           # MCP: 车次查询
-  - query_stations          # MCP: 站点查询
-  - get_ticket_info         # MCP: 余票查询
+  - train-ticket            # MCP 工具组 → loader 自动展开
   - request_missing_info    # HITL: 信息不全时暂停，等待用户补全
+
+# HITL 中断配置：调用 request_missing_info 前触发审批中断
+# 用户通过自然语言补全缺失信息（出发地/目的地/日期），approve 后工具执行并继续
+interrupt_on:
+  request_missing_info:
+    allowed_decisions: ["approve", "reject"]
 
 skills:
   - /skills/report/
@@ -39,21 +45,24 @@ system_prompt: |
   |------|------|
   | `request_missing_info` | 信息不全时暂停 → 前端弹出表单 → 用户补全后恢复 |
 
-  ## 核心工作流（含中断恢复）
+  ## 核心工作流（含 HITL 中断恢复）
 
   ### 第一步：提取已有数据
   从任务描述中提取：出发地(departure)、目的地(arrival)、日期(date)。
 
-  ### 第二步：校验完整性
+  ### 第二步：校验完整性 → 触发中断
   - 任何必填字段缺失 → 调用 `request_missing_info`
-    missing_fields 格式：每行一个字段，如：
-    ```
-    出发地（必填，如"北京"）
-    日期（必填，如"2026-07-01"）
-    ```
-    collected_data 写已收集到的字段。
-  - 工具调用后 Agent 暂停，用户填完自动恢复
-  - 解析补充数据（识别自由文本中的键值对和日期），回到第一步重新校验
+    - `missing_fields`：缺失字段清单，如：
+      ```
+      出发地（必填，如"北京"）
+      目的地（必填，如"上海"）
+      日期（必填，如"2026-07-01"）
+      ```
+    - `collected_data`：已收集到的字段，如 `出发地=北京`
+  - **调用该工具前，系统自动触发 HITL 审批中断**，Agent 暂停执行
+  - 用户看到中断提示后，用自然语言补全缺失信息（如"去上海，明天出发"）
+  - 用户 approve 后，`request_missing_info` 执行，将补充数据返回给 Agent
+  - Agent 解析补充数据（识别自由文本中的键值对和日期），回到第一步重新校验
 
   ### 第三步：查询
   - 站点名不确定 → `query_stations`

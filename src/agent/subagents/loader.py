@@ -82,26 +82,34 @@ def resolve_subagent_tools(
     configs: List[Dict],
     available_tools: List,
     extra_middleware: Dict[str, List] | None = None,
+    tool_groups: Dict[str, List] | None = None,
 ) -> List[Dict]:
     """
     将 YAML 配置中的工具名称字符串解析为实际的工具可调用对象。
 
-    匹配规则:
-    - YAML 中 tools 的每个字符串作为前缀/子串，与 available_tools 的 .name 属性匹配
-    - 例如 "supplier_query" 匹配名为 "supplier_query" 的工具
-    - 例如 "supplier_" 匹配所有以 "supplier_" 开头的工具
+    匹配规则（按优先级）:
+    1. 精确匹配 tool_groups 的 key → 该组内所有工具全部加入
+       - 例如 YAML 写 "train-ticket" → 展开为该 MCP Server 的全部工具
+    2. 子串匹配 available_tools 的 .name 属性
+       - 例如 "supplier_query" 匹配名为 "supplier_query" 的工具
+       - 适用于非 MCP 工具（如 request_missing_info、web_search 等）
 
     Args:
         configs: load_subagent_configs() 返回的原始配置列表。
-        available_tools: 可用的工具对象列表（来自 MCP 客户端）。
+        available_tools: 可用的工具对象列表（来自 MCP 客户端 + 内置工具）。
         extra_middleware: 子 Agent 额外中间件，key 为子 Agent 名称，
                           value 为中间件实例列表。
+        tool_groups: 工具组映射，key 为组名（如 "train-ticket"），
+                     value 为该组包含的工具对象列表。
 
     Returns:
         可以直接传入 create_deep_agent(subagents=...) 的 SubAgent 字典列表。
     """
     if extra_middleware is None:
         extra_middleware = {}
+    if tool_groups is None:
+        tool_groups = {}
+
     # 构建工具名 → 工具对象的索引
     tool_index: Dict[str, object] = {}
     for t in available_tools:
@@ -117,15 +125,28 @@ def resolve_subagent_tools(
 
         for pattern in tool_names:
             matched = False
-            for tool_name, tool_obj in tool_index.items():
-                if pattern in tool_name:  # 子串匹配
-                    resolved_tools.append(tool_obj)
-                    matched = True
-            if not matched:
+
+            # 优先级 1: tool_groups 精确匹配 → 整组工具加入
+            if pattern in tool_groups:
+                group_tools = tool_groups[pattern]
+                resolved_tools.extend(group_tools)
+                matched = True
                 print(
-                    f"[WARNING] 子 Agent '{config['name']}': "
-                    f"工具模式 '{pattern}' 未能匹配任何可用工具"
+                    f"[INFO]   工具组 '{pattern}': "
+                    f"展开为 {len(group_tools)} 个工具"
                 )
+
+            # 优先级 2: 子串匹配 available_tools
+            if not matched:
+                for tool_name, tool_obj in tool_index.items():
+                    if pattern in tool_name:
+                        resolved_tools.append(tool_obj)
+                        matched = True
+                if not matched:
+                    print(
+                        f"[WARNING] 子 Agent '{config['name']}': "
+                        f"工具模式 '{pattern}' 未能匹配任何可用工具或工具组"
+                    )
 
         # 去重（保留顺序）
         seen = set()

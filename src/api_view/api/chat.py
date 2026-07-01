@@ -9,8 +9,10 @@ import uuid
 import re
 import os
 import tempfile
+import mimetypes
 from datetime import datetime
 from typing import AsyncIterator
+from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import StreamingResponse
@@ -23,6 +25,7 @@ from agent.schema import (
     Message,
 )
 from api_view.agent_loader import agent_loader
+from agent.backends import sandbox_manager
 
 
 # 创建路由
@@ -246,8 +249,8 @@ async def stream_chat_response(
     context = {"user_id": user_id, "username": user_id}
     config = agent_loader.create_config(thread_id, user_id=user_id)
 
-    # 获取该用户的 per-user agent graph（沙箱缓存 + 预计算组件）
-    agent_graph = await agent_loader.get_agent_for_user(user_id)
+    # 获取该 session 的 agent graph（per-session 沙箱隔离 + 预计算组件）
+    agent_graph = await agent_loader.get_agent_for_session(thread_id=thread_id, user_id=user_id)
     collected_content = ""
     # 工具调用栈，支持嵌套工具调用（主代理调 task → 子代理调 generate_chart）
     tool_call_stack = []
@@ -452,6 +455,9 @@ async def stream_chat_response(
                 # 序列化工具结果为结构化数据
                 serialized = serialize_tool_result(result_content)
 
+                # 检测结果中的沙箱产出物路径，生成下载链接
+                output_files = _detect_output_files(serialized["text"], thread_id)
+
                 # 用真实的 tool_call_id 从栈中精确匹配，找到后移除
                 tool_id = real_tool_call_id
                 for i, t in enumerate(tool_call_stack):
@@ -469,6 +475,7 @@ async def stream_chat_response(
                     "tool_call_id": tool_id,
                     "text": serialized["text"],
                     "images": serialized["images"],
+                    "files": output_files,
                     "source": source
                 })
 
@@ -477,6 +484,7 @@ async def stream_chat_response(
                     if dm["role"] == "tool" and dm["id"] == tool_id:
                         dm["text"] = serialized["text"]
                         dm["images"] = serialized["images"]
+                        dm["files"] = output_files
                         dm["tool_status"] = "done"
                         break
 
@@ -678,3 +686,113 @@ async def get_chat_history(
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+# ============================================================
+# 沙箱文件下载
+# ============================================================
+
+# 沙箱产出物路径前缀（匹配这些路径的文件会被生成下载链接）
+_OUTPUT_PATH_PREFIXES = ("/output/", "/workspace/")
+
+# 常见 MIME 类型映射
+_MIME_MAP = {
+    ".md": "text/markdown; charset=utf-8",
+    ".txt": "text/plain; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".csv": "text/csv; charset=utf-8",
+    ".html": "text/html; charset=utf-8",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".svg": "image/svg+xml",
+    ".pdf": "application/pdf",
+    ".zip": "application/zip",
+}
+
+
+def _detect_output_files(text: str, thread_id: str) -> list:
+    """从文本中检测沙箱产出物路径，返回下载链接列表。"""
+    files = []
+    seen = set()
+    for prefix in _OUTPUT_PATH_PREFIXES:
+        pattern = re.escape(prefix) + r'[^\s)\]]+'
+        for match in re.finditer(pattern, text):
+            sandbox_path = match.group(0).rstrip('.,;:')
+            if sandbox_path in seen:
+                continue
+            seen.add(sandbox_path)
+            filename = sandbox_path.rsplit("/", 1)[-1] if "/" in sandbox_path else sandbox_path
+            ext = os.path.splitext(filename)[1].lower()
+            mime = _MIME_MAP.get(ext, "application/octet-stream")
+            download_url = f"/api/files/{thread_id}/download?path={quote(sandbox_path, safe='')}"
+            files.append({
+                "sandbox_path": sandbox_path,
+                "filename": filename,
+                "mime_type": mime,
+                "download_url": download_url,
+            })
+    return files
+
+
+@router.get("/files/{thread_id}/download")
+async def download_sandbox_file(
+    thread_id: str,
+    path: str = Query(..., description="沙箱中的文件绝对路径，如 /output/report.md"),
+):
+    """
+    从沙箱下载文件到浏览器。
+
+    通过 thread_id 定位沙箱，读取指定路径文件并返回。
+    支持 /output/ 和 /workspace/ 下的任意文件。
+    """
+    if not path.startswith("/"):
+        raise HTTPException(status_code=400, detail="路径必须以 / 开头")
+    if ".." in path:
+        raise HTTPException(status_code=400, detail="不允许路径穿越")
+
+    try:
+        proxy = await sandbox_manager.ensure_sandbox_for_task(thread_id)
+    except Exception as e:
+        raise HTTPException(status_code=503, detail=f"沙箱不可用: {e}")
+
+    try:
+        results = proxy.download_files([path])
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"从沙箱读取文件失败: {e}")
+
+    if not results or results[0].error:
+        err = results[0].error if results else "未知错误"
+        raise HTTPException(status_code=404, detail=f"文件不存在或不可读: {err}")
+
+    content = results[0].content
+    if content is None:
+        raise HTTPException(status_code=404, detail="文件内容为空")
+
+    if isinstance(content, str):
+        content_bytes = content.encode("utf-8")
+    elif isinstance(content, bytes):
+        content_bytes = content
+    else:
+        content_bytes = str(content).encode("utf-8")
+
+    filename = path.rsplit("/", 1)[-1] if "/" in path else "download"
+    ext = os.path.splitext(filename)[1].lower()
+    media_type = _MIME_MAP.get(ext, "application/octet-stream")
+
+    try:
+        filename.encode("ascii")
+        disposition = f'attachment; filename="{filename}"'
+    except UnicodeEncodeError:
+        disposition = f"attachment; filename*=UTF-8''{quote(filename)}"
+
+    return StreamingResponse(
+        iter([content_bytes]),
+        media_type=media_type,
+        headers={
+            "Content-Disposition": disposition,
+            "Content-Length": str(len(content_bytes)),
+            "Cache-Control": "no-cache",
+        },
+    )

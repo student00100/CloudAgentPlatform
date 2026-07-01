@@ -184,13 +184,17 @@ async function _processStream(response, threadId, callbacks, fullContent, toolCa
             break
 
           case 'tool_result':
-            // 工具执行结果，弹出栈顶工具并更新
-            if (toolStack.length > 0) {
-              const finished = toolStack.pop()
-              finished.text = data.text || ''
-              finished.images = data.images || []
-              toolCalls.push({ ...finished })
-              callbacks.onToolResult?.(finished)
+            // 工具执行结果，通过 tool_call_id 精确匹配（支持嵌套和相邻工具调用）
+            {
+              const resultIdx = toolStack.findIndex(t => t.id === data.tool_call_id)
+              if (resultIdx !== -1) {
+                const finished = toolStack.splice(resultIdx, 1)[0]
+                finished.text = data.text || ''
+                finished.images = data.images || []
+                finished.files = data.files || []
+                toolCalls.push({ ...finished })
+                callbacks.onToolResult?.(finished)
+              }
             }
             break
 

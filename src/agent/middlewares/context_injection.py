@@ -28,10 +28,7 @@ class ContextInjectionMiddleware(AgentMiddleware):
             f"产出目录: /output/\n"
             f"用户偏好: /memories/{user_id}/preferences.md\n"
             f"\n请首先 read_file 读取用户偏好文件了解用户习惯。"
-            f"如果文件不存在（新用户），使用 write_file 创建默认偏好文件：\n"
-            f"preferred_language: zh\n"
-            f"preferred_output: markdown\n"
-            f"recent_tasks: []"
+            f"偏好文件已在会话启动时自动创建，无需手动创建。"
         )
         messages = list(state.get("messages", []))
         messages.append(SystemMessage(content=notice))

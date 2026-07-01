@@ -252,22 +252,28 @@ cd frontend && npm install && cd ..
 
 ### 3. 配置 .env
 
-编辑项目根目录 `.env`：
+复制 `.env.example` 并重命名为 `.env`，然后编辑填写你的 API Key：
 
 ```bash
-# 必填 — AI 模型
-DEEPSEEK_API_KEY=sk-xxx
+cp .env.example .env
+```
+
+编辑项目根目录 `.env`，填入 `DEEPSEEK_API_KEY` 和 `ZHIPU_API_KEY`：
+
+```bash
+# 必填 — AI 模型（替换为你的 Key）
+DEEPSEEK_API_KEY=sk-your-deepseek-api-key
 DEEPSEEK_BASE_URL=https://api.deepseek.com
-ZHIPU_API_KEY=xxx           # web_search 使用
+ZHIPU_API_KEY=your-zhipu-api-key   # web_search 使用
 
 # 必填 — 基础设施
 OPENSANDBOX_DOMAIN=http://your-sandbox-server:8080
-MONGODB_URI=mongodb://user:pass@host:27017/?authSource=admin
+MONGODB_URI=mongodb://root:123456@39.100.100.28:27017/?authSource=admin
 MONGODB_DB_NAME=cloud_agent_db
 
-# 可选 — MCP（不填也能启动，功能受限）魔塔社区提供的12306和图表绘制
-MCP_ANALYSIS_URL=https://mcp.api-inference.modelscope.net/xxx/mcp
-MCP_TRAIN_TICKET_URL=https://mcp.api-inference.modelscope.net/xxx/mcp
+# 可选 — MCP（不填也能启动，功能受限）
+MCP_ANALYSIS_URL=https://mcp.api-inference.modelscope.net/3fe4efb2b3b547/mcp
+MCP_TRAIN_TICKET_URL=https://mcp.api-inference.modelscope.net/c7086ddf766946/mcp
 ```
 
 ### 4. 启动
@@ -283,7 +289,7 @@ cd frontend && npm run dev
 
 前端 `http://localhost:3000`，后端 `http://localhost:8090`，API 文档 `http://localhost:8090/docs`。
 
-注意，启动后要等待5分钟左右，等待控制台显示 [AgentLoader] 初始化完成（沙箱已就绪） 后方可访问
+注意，启动后要等待5分钟左右，等待控制台显示 INFO:     Application startup complete. 后方可访问
 
 ### 5. 验证
 
